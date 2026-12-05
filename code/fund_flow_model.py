@@ -53,13 +53,13 @@ def reconcile(daily):
                                   daily.total_purchase_amt)
 
 
-def four_week_forecast(daily, origin, columns):
-    """Use exactly four complete weeks available at one fixed forecast origin."""
+def weekday_forecast(daily, origin, columns, weeks):
+    """Average each weekday over complete weeks ending at the forecast origin."""
     origin = pd.Timestamp(origin)
-    history = pd.date_range(end=origin, periods=28)
+    history = pd.date_range(end=origin, periods=7 * weeks)
     window = daily.loc[history, columns]
     if window.isna().any().any():
-        raise ValueError("Missing observations in four-week window")
+        raise ValueError("Missing observations in the historical window")
     weekday_means = window.groupby(window.index.dayofweek).mean()
     horizon = pd.date_range(origin + pd.Timedelta(days=1), periods=30, name="date")
     result = weekday_means.loc[horizon.dayofweek].copy()
@@ -67,9 +67,14 @@ def four_week_forecast(daily, origin, columns):
     return result
 
 
-def forecast(daily, origin):
-    means = four_week_forecast(daily, origin, TOTALS + PARTS)
-    means = means.rename(columns=dict(zip(TOTALS, ["baseline_purchase", "baseline_redeem"])))
+def four_week_forecast(daily, origin, columns):
+    return weekday_forecast(daily, origin, columns, weeks=4)
+
+
+def forecast(daily, origin, weeks=4):
+    baseline = four_week_forecast(daily, origin, TOTALS).rename(
+        columns=dict(zip(TOTALS, ["baseline_purchase", "baseline_redeem"])))
+    means = baseline.join(weekday_forecast(daily, origin, PARTS, weeks))
     means["detail_purchase"] = means.buyers * means.purchase_per_buyer + means.share_amt
     means["detail_redeem"] = means.redeemers * means.redeem_per_redeemer
     return means.rename(columns={name: "pred_" + name for name in PARTS})
